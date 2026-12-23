@@ -8,7 +8,6 @@ import mediapipe as mp
 from PIL import Image
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
-from mediapipe.framework.formats import landmark_pb2
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import torch
 import requests
@@ -17,12 +16,23 @@ from transformers import BlipProcessor, BlipForConditionalGeneration
 
 warnings.filterwarnings("ignore")
 
+# https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+HAND_LANDMARKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "hand_landmarker.task")
+
 
 class MediapipeEngine:
-    def __init__(self, model_asset_path='assets/gesture_recognizer.task'):
-        self.mp_hands = mp.solutions.hands
-        self.hands = self.mp_hands.Hands(static_image_mode=True, max_num_hands=10, min_detection_confidence=0.5)
-        self.mp_drawing = mp.solutions.drawing_utils
+    def __init__(self, model_asset_path=HAND_LANDMARKER_PATH):
+        # mediapipe 1.x removed mp.solutions; the Tasks API works on 0.10 and 1.x.
+        # Pass the bytes, not the path: mediapipe can't open model paths on Windows.
+        with open(model_asset_path, "rb") as f:
+            base_options = python.BaseOptions(model_asset_buffer=f.read())
+        self.hands = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
+            base_options=base_options,
+            running_mode=vision.RunningMode.IMAGE,
+            num_hands=10,
+            min_hand_detection_confidence=0.5,
+            min_hand_presence_confidence=0.5,
+        ))
 
     def __call__(self, image):
         image = np.array(image)
@@ -37,14 +47,13 @@ class MediapipeEngine:
             image = np.array(image)
 
         # 进行手部检测
-        results = self.hands.process(image)
+        rgb = np.ascontiguousarray(image[..., :3])  # drop alpha, SRGB takes 3 channels
+        results = self.hands.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
         annotations = []
-        if results.multi_hand_landmarks:
-            for hand_landmarks in results.multi_hand_landmarks:
-            #     self.mp_drawing.draw_landmarks(
-            #         image, hand_landmarks, self.mp_hands.HAND_CONNECTIONS)
+        if results.hand_landmarks:
+            for hand_landmarks in results.hand_landmarks:
                 # 获取所有关键点的坐标
-                coords = np.array([(lm.x, lm.y, lm.z) for lm in hand_landmarks.landmark])
+                coords = np.array([(lm.x, lm.y, lm.z) for lm in hand_landmarks])
     
                 # 计算边界框
                 x_min, y_min, _ = np.min(coords, axis=0)

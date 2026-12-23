@@ -40,6 +40,7 @@ python3 diffusers_pipeline.py \
 put HandFixer to ComfyUI/custom_nodes/
 pip install -r requirements.txt
 ```
+mediapipe 1.x on Linux also needs two system libraries: `apt-get install libegl1 libgles2`
 2. Ensure that the model components have been downloaded.
  确保模型组件已经下载
 
